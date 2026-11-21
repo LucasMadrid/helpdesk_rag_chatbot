@@ -1,14 +1,12 @@
 import asyncio
 
 import pytest
-from fakes import PromptSpy
-from langchain_core.callbacks import BaseCallbackHandler, CallbackManagerForRetrieverRun
+from fakes import FakeRetriever, PromptSpy
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.chat_history import InMemoryChatMessageHistory
 from langchain_core.documents import Document
 from langchain_core.language_models import FakeListChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_core.retrievers import BaseRetriever
-from pydantic import Field
 
 from helpdesk_rag_chatbot.services.chat import ChatService, ImageAttachment
 from helpdesk_rag_chatbot.services.prompts import (
@@ -35,19 +33,6 @@ VPN_DOC = Document(
     page_content="Install the VPN client. " * 20,
     metadata={"title": "VPN Setup", "doc_id": "it-vpn-setup", "version": "1.0"},
 )
-
-
-class FakeRetriever(BaseRetriever):
-    """Return the same chunks for every query and record each query."""
-
-    docs: list[Document]
-    queries: list[str] = Field(default_factory=list)
-
-    def _get_relevant_documents(
-        self, query: str, *, run_manager: CallbackManagerForRetrieverRun
-    ) -> list[Document]:
-        self.queries.append(query)
-        return self.docs
 
 
 def test_reply_returns_fake_model_response():
