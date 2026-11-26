@@ -8,6 +8,7 @@ from helpdesk_rag_chatbot.evals.retrieval import (
     expected_docs,
     hit,
     reciprocal_rank,
+    retrieval_evaluator,
 )
 
 A = ("doc-a", "1.0")
@@ -75,3 +76,77 @@ def test_expected_docs_collapses_sections_of_one_document() -> None:
         {"doc_id": "doc-b", "version": "2.0", "section": "Intro"},
     ]
     assert expected_docs({"sources": sources}) == {A, ("doc-b", "2.0")}
+
+
+def scores_of(evaluations) -> dict:
+    return {evaluation.name: evaluation.value for evaluation in evaluations}
+
+
+def test_retrieval_evaluator_scores_an_answerable_item() -> None:
+    # Shapes as Langfuse passes them: the task's output is the retrieved
+    # chunks, best first; expected_output is what to_dataset_item uploaded.
+    output = [
+        {"doc_id": "it-vpn-guide", "version": "1.0"},
+        {"doc_id": "it-password-mfa-policy", "version": "2.0"},
+        {"doc_id": "it-password-mfa-policy", "version": "2.0"},
+    ]
+    expected_output = {
+        "sources": [
+            {
+                "doc_id": "it-password-mfa-policy",
+                "version": "2.0",
+                "section": "Password requirements",
+            }
+        ],
+        "should_abstain": False,
+    }
+
+    evaluations = retrieval_evaluator(
+        input={"question": "What is the minimum length for my Corvane ID password?"},
+        output=output,
+        expected_output=expected_output,
+    )
+
+    # Exactly these three: no retrieved_nothing, which belongs to abstain items.
+    assert scores_of(evaluations) == {
+        "hit": 1.0,
+        "reciprocal_rank": 0.5,  # first match is at rank 2
+        "doc_recall": 1.0,
+    }
+
+
+def test_retrieval_evaluator_scores_abstain_items_only_on_retrieving_nothing() -> None:
+    # No hit / reciprocal_rank of 0 here, or abstain items would drag hit_rate down.
+    evaluations = retrieval_evaluator(
+        input={"question": "What is the CEO's home address?"},
+        output=[],
+        expected_output={"sources": [], "should_abstain": True},
+    )
+
+    assert scores_of(evaluations) == {"retrieved_nothing": 1.0}
+
+
+def test_retrieval_evaluator_flags_an_abstain_item_that_retrieved_chunks() -> None:
+    evaluations = retrieval_evaluator(
+        input={"question": "What is the CEO's home address?"},
+        output=[{"doc_id": "it-vpn-guide", "version": "1.0"}],
+        expected_output={"sources": [], "should_abstain": True},
+    )
+
+    assert scores_of(evaluations) == {"retrieved_nothing": 0.0}
+
+
+def test_retrieval_evaluator_matches_a_numeric_version() -> None:
+    # An unquoted "version: 2.0" in a doc's metadata comes back as a float.
+    evaluations = retrieval_evaluator(
+        input={"question": "How do I connect to the VPN?"},
+        output=[{"doc_id": "it-vpn-guide", "version": 2.0}],
+        expected_output={
+            "sources": [
+                {"doc_id": "it-vpn-guide", "version": "2.0", "section": "Setup"}
+            ],
+            "should_abstain": False,
+        },
+    )
+
+    assert scores_of(evaluations)["hit"] == 1.0

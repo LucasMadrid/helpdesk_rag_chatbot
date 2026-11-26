@@ -6,6 +6,8 @@ aggregated into the run-level metrics named in ``RUN_SCORE_NAMES``.
 
 from typing import Any
 
+from langfuse import Evaluation
+
 from helpdesk_rag_chatbot.evals.dataset import DATASET_NAMES
 
 # Retrieval is tuned against the tune split only; the holdout stays untouched.
@@ -72,3 +74,43 @@ def doc_recall(
 
     found = set(retrieved).intersection(expected)
     return len(found) / len(expected)
+
+
+def retrieval_run_evaluator(*, item_results, **kwargs) -> list[Evaluation]:
+    pass
+
+
+def retrieval_evaluator(
+    *, input, output, expected_output, **kwargs
+) -> list[Evaluation]:
+    """Score one dataset item's retrieval for a Langfuse experiment.
+
+    Documents are compared as ``(doc_id, version)`` pairs, so a chunk from the
+    wrong version of the right document counts as a miss.
+
+    Answerable and abstain items get separate scores, so abstain items don't
+    drag ``hit_rate`` down and answerable ones don't dilute ``abstain_empty_rate``.
+
+    :param input: The item's input; unused, but Langfuse always passes it.
+    :param output: The task's result: the retrieved chunks as dicts with
+        ``doc_id`` and ``version``, best first.
+    :param expected_output: The item's ``expected_output``, as built by
+        ``to_dataset_item``.
+    :return: ``retrieved_nothing`` for an abstain item; otherwise ``hit``,
+        ``reciprocal_rank`` and ``doc_recall``.
+    """
+    # str(): a version stored unquoted (version: 1.0) comes back as a float
+    # and would never equal the expected "1.0".
+    retrieved = [(chunk["doc_id"], str(chunk["version"])) for chunk in output]
+
+    if expected_output["should_abstain"]:
+        return [Evaluation(name="retrieved_nothing", value=float(not retrieved))]
+
+    # Answerable items always have sources (the dataset validates it), so
+    # doc_recall never returns None here.
+    expected = expected_docs(expected_output)
+    return [
+        Evaluation(name="hit", value=hit(retrieved, expected)),
+        Evaluation(name="reciprocal_rank", value=reciprocal_rank(retrieved, expected)),
+        Evaluation(name="doc_recall", value=doc_recall(retrieved, expected)),
+    ]
