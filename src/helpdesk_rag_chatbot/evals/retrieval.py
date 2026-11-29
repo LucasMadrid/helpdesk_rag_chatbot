@@ -4,8 +4,12 @@ Each item's expected documents come from ``expected_docs``; per-item scores are
 aggregated into the run-level metrics named in ``RUN_SCORE_NAMES``.
 """
 
+from collections import defaultdict
+from collections.abc import Callable
+from statistics import fmean
 from typing import Any
 
+from langchain_core.retrievers import BaseRetriever
 from langfuse import Evaluation
 
 from helpdesk_rag_chatbot.evals.dataset import DATASET_NAMES
@@ -77,7 +81,26 @@ def doc_recall(
 
 
 def retrieval_run_evaluator(*, item_results, **kwargs) -> list[Evaluation]:
-    pass
+    """Average the per-item scores into the run-level metrics shown in Langfuse.
+
+    Each score is averaged only over the items that have it, so abstain items
+    don't count in ``hit_rate`` and answerable ones don't count in
+    ``abstain_empty_rate``.
+
+    :param item_results: The experiment's per-item results; each has the
+        ``evaluations`` that ``retrieval_evaluator`` returned for it.
+    :return: One score per name in ``RUN_SCORE_NAMES`` that any item has,
+        renamed to its run-level name.
+    """
+    values: defaultdict[str, list[float]] = defaultdict(list)
+    for result in item_results:
+        for evaluation in result.evaluations:
+            values[evaluation.name].append(evaluation.value)
+
+    return [
+        Evaluation(name=RUN_SCORE_NAMES[name], value=fmean(vals))
+        for name, vals in values.items()
+    ]
 
 
 def retrieval_evaluator(
@@ -114,3 +137,34 @@ def retrieval_evaluator(
         Evaluation(name="reciprocal_rank", value=reciprocal_rank(retrieved, expected)),
         Evaluation(name="doc_recall", value=doc_recall(retrieved, expected)),
     ]
+
+
+def make_retrieval_task(
+    retriever: BaseRetriever,
+) -> Callable[..., list[dict[str, str]]]:
+    """Build the task a Langfuse experiment runs on each dataset item.
+
+    The retriever is passed in rather than built here, so the experiment can
+    compare retriever settings and tests can pass in a fake.
+
+    :param retriever: The retriever to evaluate.
+    :return: A task that retrieves for one item and returns what
+        ``retrieval_evaluator`` reads as ``output``.
+    """
+
+    def task(*, item, **kwargs) -> list[dict[str, str]]:
+        """Retrieve chunks for one dataset item's question.
+
+        :param item: The Langfuse dataset item; its ``input`` is
+            ``{"question": ...}``, as built by ``to_dataset_item``.
+        :return: One ``{"doc_id", "version"}`` dict per retrieved chunk, in
+            the retriever's order, best first.
+        """
+        question = item.input["question"]
+        docs = retriever.invoke(input=question)
+        return [
+            {"doc_id": doc.metadata["doc_id"], "version": doc.metadata["version"]}
+            for doc in docs
+        ]
+
+    return task

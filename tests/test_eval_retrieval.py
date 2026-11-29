@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from helpdesk_rag_chatbot.evals.dataset import (
     EvalQuestion,
     ExpectedSource,
@@ -9,6 +11,7 @@ from helpdesk_rag_chatbot.evals.retrieval import (
     hit,
     reciprocal_rank,
     retrieval_evaluator,
+    retrieval_run_evaluator,
 )
 
 A = ("doc-a", "1.0")
@@ -150,3 +153,40 @@ def test_retrieval_evaluator_matches_a_numeric_version() -> None:
     )
 
     assert scores_of(evaluations)["hit"] == 1.0
+
+
+def run_scores(*item_evaluations) -> dict:
+    # Stand-in for Langfuse's ExperimentItemResult: only .evaluations is read.
+    item_results = [SimpleNamespace(evaluations=e) for e in item_evaluations]
+    return scores_of(retrieval_run_evaluator(item_results=item_results))
+
+
+def test_retrieval_run_evaluator_averages_each_score_over_items_that_have_it() -> None:
+    answerable = {
+        "sources": [{"doc_id": "doc-a", "version": "1.0", "section": "S"}],
+        "should_abstain": False,
+    }
+    abstain = {"sources": [], "should_abstain": True}
+    found_at_1 = retrieval_evaluator(
+        input={},
+        output=[{"doc_id": "doc-a", "version": "1.0"}],
+        expected_output=answerable,
+    )
+    missed = retrieval_evaluator(
+        input={},
+        output=[{"doc_id": "doc-b", "version": "1.0"}],
+        expected_output=answerable,
+    )
+    abstained = retrieval_evaluator(input={}, output=[], expected_output=abstain)
+
+    # hit_rate is 1/2, not 1/3: the abstain item is not counted as a miss.
+    assert run_scores(found_at_1, missed, abstained) == {
+        "hit_rate": 0.5,
+        "mrr": 0.5,
+        "doc_recall": 0.5,
+        "abstain_empty_rate": 1.0,
+    }
+
+
+def test_retrieval_run_evaluator_returns_nothing_for_an_empty_run() -> None:
+    assert run_scores() == {}
