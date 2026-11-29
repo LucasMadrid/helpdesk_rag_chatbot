@@ -341,3 +341,36 @@ uv run python -m helpdesk_rag_chatbot.evals.upload
 Running it again is safe: item ids are stable (`Q06` → `helpdesk-qa-q06`), so
 Langfuse updates items instead of adding copies. A question deleted from the
 YAML stays in Langfuse; archive it in the UI.
+
+### Retrieval metrics
+
+Scores the retriever on its own, with no LLM call, so a bad answer can be
+traced to "wrong chunks" or "right chunks, bad answer". The command runs the
+retriever exactly as the app builds it (splitter namespace, `RETRIEVAL_K`,
+`RETRIEVAL_MIN_SCORE`, current-only filter) on every `helpdesk-qa-tune` item
+and records a Langfuse experiment run, with those settings in its metadata so
+runs can be compared side by side. It never touches the holdout dataset.
+
+```bash
+uv run python -m helpdesk_rag_chatbot.evals.run_retrieval
+RETRIEVAL_MIN_SCORE=0 uv run python -m helpdesk_rag_chatbot.evals.run_retrieval  # threshold off
+```
+
+A retrieved chunk counts as relevant when its `(doc_id, version)` is one of
+the item's expected sources. Several chunks of one document count once.
+
+| Run score | Items | Meaning |
+|---|---|---|
+| `hit_rate` | answerable | share of questions with at least one expected doc in the top k |
+| `mrr` | answerable | mean of 1 / rank of the first relevant chunk (0 when none) |
+| `doc_recall` | answerable | mean share of expected docs found; shows multi-doc questions finding only one doc |
+| `abstain_empty_rate` | unanswerable | share of questions that got no chunks at all (the threshold stopped them) |
+
+Unanswerable items have no relevant document, so hit rate, MRR and recall are
+undefined for them; scoring them as 0 or 1 would bend those averages. They are
+scored only on whether retrieval came back empty. Whether the answer abstains
+is measured on the answers, not here.
+
+Matching is per document, not per section, because chunks don't carry their
+section yet. A chunk from the right document but the wrong section still
+counts as a hit, so these scores are an upper bound.
