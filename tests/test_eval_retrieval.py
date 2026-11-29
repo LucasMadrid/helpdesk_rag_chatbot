@@ -1,5 +1,8 @@
 from types import SimpleNamespace
 
+from fakes import FakeRetriever
+from langchain_core.documents import Document
+
 from helpdesk_rag_chatbot.evals.dataset import (
     EvalQuestion,
     ExpectedSource,
@@ -9,6 +12,7 @@ from helpdesk_rag_chatbot.evals.retrieval import (
     doc_recall,
     expected_docs,
     hit,
+    make_retrieval_task,
     reciprocal_rank,
     retrieval_evaluator,
     retrieval_run_evaluator,
@@ -190,3 +194,35 @@ def test_retrieval_run_evaluator_averages_each_score_over_items_that_have_it() -
 
 def test_retrieval_run_evaluator_returns_nothing_for_an_empty_run() -> None:
     assert run_scores() == {}
+
+
+def test_retrieval_task_returns_docs_in_rank_order() -> None:
+    retriever = FakeRetriever(
+        docs=[
+            Document(page_content="b", metadata={"doc_id": "doc-b", "version": "1.0"}),
+            Document(page_content="a", metadata={"doc_id": "doc-a", "version": "2.0"}),
+        ]
+    )
+    task = make_retrieval_task(retriever)
+
+    output = task(
+        item=SimpleNamespace(input={"question": "How do I reset my password?"})
+    )
+
+    assert output == [
+        {"doc_id": "doc-b", "version": "1.0"},
+        {"doc_id": "doc-a", "version": "2.0"},
+    ]
+    # The question text, not the whole {"question": ...} input dict.
+    assert retriever.queries == ["How do I reset my password?"]
+
+
+def test_retrieval_task_returns_empty_list_when_nothing_retrieved() -> None:
+    task = make_retrieval_task(FakeRetriever(docs=[]))
+
+    output = task(
+        item=SimpleNamespace(input={"question": "What is the CEO's address?"})
+    )
+
+    # The evaluator reads [] as "retrieved nothing".
+    assert output == []
