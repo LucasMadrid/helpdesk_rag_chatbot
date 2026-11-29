@@ -6,14 +6,33 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
-from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.callbacks import (
+    BaseCallbackHandler,
+    CallbackManagerForRetrieverRun,
+)
 from langchain_core.chat_history import (
     BaseChatMessageHistory,
     InMemoryChatMessageHistory,
 )
+from langchain_core.documents import Document
+from langchain_core.retrievers import BaseRetriever
 from langchain_core.vectorstores import InMemoryVectorStore
+from pydantic import Field
 
 from helpdesk_rag_chatbot.adapters.sessions import SessionNotFound
+
+
+class FakeRetriever(BaseRetriever):
+    """Return the same chunks for every query and record each query."""
+
+    docs: list[Document]
+    queries: list[str] = Field(default_factory=list)
+
+    def _get_relevant_documents(
+        self, query: str, *, run_manager: CallbackManagerForRetrieverRun
+    ) -> list[Document]:
+        self.queries.append(query)
+        return self.docs
 
 
 class FakePool:
