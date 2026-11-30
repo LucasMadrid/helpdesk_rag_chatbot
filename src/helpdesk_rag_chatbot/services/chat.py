@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.chat_history import BaseChatMessageHistory
+from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
@@ -87,6 +88,7 @@ class ChatService:
         callbacks: list[BaseCallbackHandler] | None = None,
         *,
         retriever: BaseRetriever | None = None,
+        chunks: list[Document] | None = None,
         history_max_tokens: int = 2000,
         context_max_tokens: int = 3000,
         rewrite_history_messages: int = 6,

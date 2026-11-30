@@ -80,17 +80,17 @@ def doc_recall(
     return len(found) / len(expected)
 
 
-def retrieval_run_evaluator(*, item_results, **kwargs) -> list[Evaluation]:
-    """Average the per-item scores into the run-level metrics shown in Langfuse.
+def average_scores(item_results, run_names: dict[str, str]) -> list[Evaluation]:
+    """Average each per-item score across the items that have it.
 
-    Each score is averaged only over the items that have it, so abstain items
-    don't count in ``hit_rate`` and answerable ones don't count in
-    ``abstain_empty_rate``.
+    A score missing from an item is left out of that score's average, not
+    counted as zero.
 
     :param item_results: The experiment's per-item results; each has the
-        ``evaluations`` that ``retrieval_evaluator`` returned for it.
-    :return: One score per name in ``RUN_SCORE_NAMES`` that any item has,
-        renamed to its run-level name.
+        ``evaluations`` its item evaluator returned.
+    :param run_names: Per-item score name -> run-level name for its average.
+    :return: One averaged score per name that any item has, under its
+        run-level name.
     """
     values: defaultdict[str, list[float]] = defaultdict(list)
     for result in item_results:
@@ -98,9 +98,24 @@ def retrieval_run_evaluator(*, item_results, **kwargs) -> list[Evaluation]:
             values[evaluation.name].append(evaluation.value)
 
     return [
-        Evaluation(name=RUN_SCORE_NAMES[name], value=fmean(vals))
+        Evaluation(name=run_names[name], value=fmean(vals))
         for name, vals in values.items()
     ]
+
+
+def retrieval_run_evaluator(*, item_results, **kwargs) -> list[Evaluation]:
+    """Turn the per-item retrieval scores into the run-level metrics shown in Langfuse.
+
+    Uses ``average_scores`` with ``RUN_SCORE_NAMES``. Each score is averaged
+    only over the items that have it, so abstain items don't count toward
+    ``hit_rate`` and answerable items don't count toward ``abstain_empty_rate``.
+
+    :param item_results: The experiment's per-item results; each has the
+        ``evaluations`` that ``retrieval_evaluator`` returned for it.
+    :return: The run-level metrics, such as ``hit_rate`` and ``mrr``, one for
+        each score that at least one item has.
+    """
+    return average_scores(item_results, RUN_SCORE_NAMES)
 
 
 def retrieval_evaluator(
