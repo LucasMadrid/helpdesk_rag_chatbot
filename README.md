@@ -396,7 +396,7 @@ An answer counts as abstained when it cites no sources.
 | `abstain_rate` | unanswerable | share of questions the bot declined, as it should |
 | `false_abstain_rate` | answerable | share of questions the bot declined although the docs cover them |
 | `citation_coverage` | answerable | mean share of expected docs the answer cites |
-| `citation_precision` | answerable, citing | mean share of `[n]` citations whose chunk supports the sentence |
+| `citation_precision` | answerable, citing | mean share of `[n]` citations whose chunk supports at least part of the sentence and contradicts none of it |
 | `current_version_rate` | answerable, citing | mean share of cited chunks that are the current version |
 
 Coverage and precision catch different mistakes: citing an extra, unrelated
@@ -415,3 +415,11 @@ sent counts as unsupported without a judge call. The judge uses
 `EVAL_JUDGE_MODEL` at temperature 0, or `LITELLM_MODEL` when that is unset.
 A different model from the one being scored makes the judge less likely to
 share its blind spots.
+
+A citation counts when its chunk supports part of the sentence, because a
+sentence citing `[1][2]` often takes one fact from each; requiring every chunk
+to support the whole sentence would penalise correct multi-source citations.
+This follows the ALCE definition of citation precision ("is this citation
+relevant?"). Whether the whole sentence is supported by all its citations
+together (citation recall, or faithfulness) is a different metric and is not
+measured yet.
