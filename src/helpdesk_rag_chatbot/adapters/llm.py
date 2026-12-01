@@ -63,15 +63,16 @@ def get_chat_model(settings: Settings) -> BaseChatModel:
 
 def get_judge_model(settings: Settings) -> BaseChatModel:
     """
-    Build a chat model that talks to the LiteLLM gateway.
+    Build the chat model that judges citations in the answer evals.
 
-    The gateway exposes an OpenAI-compatible API, so ``ChatOpenAI`` is pointed
-    at ``settings.litellm_url`` and authenticated with ``settings.litellm_key``.
-    Requests use ``settings.llm_timeout`` seconds as timeout and are retried up
-    to 2 times on transient errors.
+    Same LiteLLM gateway, timeout and retries as ``get_chat_model``, but it
+    uses ``settings.eval_judge_model``, falling back to
+    ``settings.litellm_model`` when that is unset or empty, and runs at
+    temperature 0 so repeated runs judge the same pair the same way as far as
+    the model allows.
 
     :param settings: Application settings providing the gateway URL, API key,
-        model name and request timeout.
+        judge and chat model names and request timeout.
     :return: A ``BaseChatModel`` instance configured for the gateway.
     """
     return ChatOpenAI(
