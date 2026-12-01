@@ -5,7 +5,10 @@ Run with ``uv run python -m helpdesk_rag_chatbot.evals.run_answers``.
 
 from helpdesk_rag_chatbot.adapters.embeddings import get_embeddings
 from helpdesk_rag_chatbot.adapters.llm import get_chat_model, get_judge_model
-from helpdesk_rag_chatbot.adapters.tracing import get_langfuse_client
+from helpdesk_rag_chatbot.adapters.tracing import (
+    get_callback_handlers,
+    get_langfuse_client,
+)
 from helpdesk_rag_chatbot.adapters.vectorstore import (
     CURRENT_ONLY_FILTER,
     get_retriever,
@@ -45,13 +48,20 @@ def main() -> None:
         min_score=settings.retrieval_min_score,
         search_filter=CURRENT_ONLY_FILTER,
     )
+    # The same Langfuse handlers as the app, so each item's trace shows the
+    # chat model call and one judge call per citation, with its reason.
+    # Empty when LANGFUSE_ENABLED is false.
+    callbacks = get_callback_handlers(settings)
     service = ChatService(
         get_chat_model(settings),
+        callbacks,
         retriever=retriever,
         history_max_tokens=settings.history_max_tokens,
         context_max_tokens=settings.context_max_tokens,
     )
-    judge = make_citation_judge(get_judge_model(settings))
+    judge = make_citation_judge(get_judge_model(settings)).with_config(
+        callbacks=callbacks
+    )
 
     client = get_langfuse_client(settings)
     try:
