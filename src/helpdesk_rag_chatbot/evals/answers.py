@@ -1,7 +1,9 @@
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
+from uuid import uuid4
 
+from langchain_core.chat_history import InMemoryChatMessageHistory
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable
@@ -14,6 +16,7 @@ from helpdesk_rag_chatbot.evals.retrieval import (
     doc_recall,
     expected_docs,
 )
+from helpdesk_rag_chatbot.services.chat import ChatService
 
 ANSWER_DATASET = DATASET_NAMES["tune"]
 ANSWER_RUN_SCORE_NAMES = {
@@ -235,3 +238,56 @@ def make_answer_evaluator(
         return scores
 
     return evaluator
+
+
+def make_answer_task(service: ChatService) -> Callable[..., Awaitable[dict]]:
+    """Build the task a Langfuse answer experiment runs on each dataset item.
+
+    The service is passed in rather than built here, so the experiment can
+    compare settings and tests can pass one with a fake model and retriever.
+
+    :param service: The chat service to evaluate.
+    :return: An async task that answers one item and returns what the
+        ``make_answer_evaluator`` evaluator reads as ``output``.
+    """
+
+    async def task(*, item, **kwargs) -> dict:
+        """Answer one dataset item's question.
+
+        Each item gets a fresh, empty history, so earlier items never leak
+        into its prompt and the question reaches the retriever as written
+        (an empty history skips the rewrite).
+
+        :param item: The Langfuse dataset item; its ``input`` is
+            ``{"question": ...}``, as built by ``to_dataset_item``.
+        :return: ``answer`` with ``[n]`` markers, the cited ``sources`` as
+            ``{"doc_id", "version"}`` dicts, and the ``chunks`` sent to the
+            model in ``[n]`` order as ``{"doc_id", "version", "status",
+            "text"}`` dicts.
+        """
+        reply = await service.reply(
+            item.input["question"],
+            # Fresh ids per item; nothing is stored in Postgres here.
+            user_id=str(uuid4()),
+            request_id=str(uuid4()),
+            session_id=str(uuid4()),
+            history=InMemoryChatMessageHistory(),
+        )
+        return {
+            "answer": reply.answer,
+            "sources": [
+                {"doc_id": source.doc_id, "version": source.version}
+                for source in reply.sources
+            ],
+            "chunks": [
+                {
+                    "doc_id": doc.metadata["doc_id"],
+                    "version": str(doc.metadata["version"]),
+                    "status": doc.metadata["status"],
+                    "text": doc.page_content,
+                }
+                for doc in reply.chunks
+            ],
+        }
+
+    return task

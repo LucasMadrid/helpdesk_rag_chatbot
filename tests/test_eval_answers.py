@@ -2,6 +2,9 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from fakes import FakeRetriever
+from langchain_core.documents import Document
+from langchain_core.language_models import FakeListChatModel
 from langchain_core.runnables import RunnableLambda
 from langfuse import Evaluation
 
@@ -13,7 +16,9 @@ from helpdesk_rag_chatbot.evals.answers import (
     citation_precision,
     current_version_rate,
     make_answer_evaluator,
+    make_answer_task,
 )
+from helpdesk_rag_chatbot.services.chat import ChatService
 
 
 def test_citation_claims_strips_markers_from_each_sentence() -> None:
@@ -271,4 +276,53 @@ def test_answer_run_evaluator_uses_answer_run_names() -> None:
         "citation_coverage": 1.0,
         "citation_precision": 0.5,
         "current_version_rate": 1.0,
+    }
+
+
+def test_answer_task_returns_answer_sources_and_numbered_chunks() -> None:
+    doc_a = Document(
+        page_content="Use the portal.",
+        metadata={
+            "title": "Password Reset",
+            "doc_id": "it-password-reset",
+            "version": "2.0",
+            "status": "current",
+        },
+    )
+    doc_b = Document(
+        page_content="Call the service desk.",
+        metadata={
+            "title": "Password Reset",
+            "doc_id": "it-password-reset",
+            "version": 1.0,  # unquoted in front matter: must come back as "1.0"
+            "status": "superseded",
+        },
+    )
+    service = ChatService(
+        FakeListChatModel(responses=["Use the portal [1]."]),
+        retriever=FakeRetriever(docs=[doc_a, doc_b]),
+    )
+    task = make_answer_task(service)
+
+    output = asyncio.run(
+        task(item=SimpleNamespace(input={"question": "How do I reset it?"}))
+    )
+
+    assert output == {
+        "answer": "Use the portal [1].",
+        "sources": [{"doc_id": "it-password-reset", "version": "2.0"}],
+        "chunks": [
+            {
+                "doc_id": "it-password-reset",
+                "version": "2.0",
+                "status": "current",
+                "text": "Use the portal.",
+            },
+            {
+                "doc_id": "it-password-reset",
+                "version": "1.0",
+                "status": "superseded",
+                "text": "Call the service desk.",
+            },
+        ],
     }
