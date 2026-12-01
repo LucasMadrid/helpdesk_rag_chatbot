@@ -1,13 +1,18 @@
 import asyncio
+from types import SimpleNamespace
 
+import pytest
 from langchain_core.runnables import RunnableLambda
+from langfuse import Evaluation
 
 from helpdesk_rag_chatbot.evals.answers import (
     JUDGE_PROMPT,
     JudgeVerdict,
+    answer_run_evaluator,
     citation_claims,
     citation_precision,
     current_version_rate,
+    make_answer_evaluator,
 )
 
 
@@ -150,3 +155,120 @@ def test_citation_precision_judges_each_marker_on_one_sentence() -> None:
         {"claim": "Use 14 chars.", "chunk": "14 chars"},
         {"claim": "Use 14 chars.", "chunk": "VPN"},
     ]
+
+
+MFA_CHUNK = {
+    "doc_id": "it-password-mfa-policy",
+    "version": "2.0",
+    "status": "current",
+    "text": "Passwords",
+}
+VPN_CHUNK = {
+    "doc_id": "it-vpn-guide",
+    "version": "1.0",
+    "status": "current",
+    "text": "VPN",
+}
+MFA_SOURCE = {"doc_id": "it-password-mfa-policy", "version": "2.0"}
+VPN_SOURCE = {"doc_id": "it-vpn-guide", "version": "1.0"}
+ANSWERABLE = {"sources": [MFA_SOURCE], "should_abstain": False}
+ABSTAIN = {"sources": [], "should_abstain": True}
+
+
+def evaluate(output: dict, expected_output: dict, calls: list[dict]) -> dict:
+    """Run the answer evaluator on one item and return its scores by name."""
+    evaluator = make_answer_evaluator(keyword_judge(calls))
+    evaluations = asyncio.run(
+        evaluator(input={}, output=output, expected_output=expected_output)
+    )
+    return {e.name: e.value for e in evaluations}
+
+
+def test_evaluator_scores_abstain_item_with_abstained_only() -> None:
+    declined = {"answer": "I don't know.", "sources": [], "chunks": []}
+    answered = {
+        "answer": "Passwords need 14 characters [1].",
+        "sources": [MFA_SOURCE],
+        "chunks": [MFA_CHUNK],
+    }
+    calls: list[dict] = []
+
+    assert evaluate(declined, ABSTAIN, calls) == {"abstained": 1.0}
+    assert evaluate(answered, ABSTAIN, calls) == {"abstained": 0.0}
+    # Abstain items never reach the judge, even when the answer cites.
+    assert calls == []
+
+
+def test_evaluator_scores_answerable_item() -> None:
+    # Chunk 1 ("Passwords") supports both sentences; chunk 2 ("VPN") supports
+    # neither, so the extra [2] lowers precision but not coverage.
+    output = {
+        "answer": "Passwords need 14 characters [1]. Passwords may be passphrases [1][2].",
+        "sources": [MFA_SOURCE, VPN_SOURCE],
+        "chunks": [MFA_CHUNK, VPN_CHUNK],
+    }
+    calls: list[dict] = []
+
+    assert evaluate(output, ANSWERABLE, calls) == {
+        "false_abstain": 0.0,
+        "citation_coverage": 1.0,
+        "citation_precision": pytest.approx(2 / 3),
+        "current_version": 1.0,
+    }
+    assert len(calls) == 3
+
+
+def test_evaluator_skips_precision_when_answerable_item_cites_nothing() -> None:
+    output = {"answer": "I don't know.", "sources": [], "chunks": [MFA_CHUNK]}
+    calls: list[dict] = []
+
+    assert evaluate(output, ANSWERABLE, calls) == {
+        "false_abstain": 1.0,
+        "citation_coverage": 0.0,
+    }
+    assert calls == []
+
+
+def test_evaluator_reads_each_citation_against_all_chunks_sent() -> None:
+    # [3] is the third chunk sent, not the third chunk cited: precision must
+    # look it up in the full list, while current_version uses the cited ones.
+    superseded = {**VPN_CHUNK, "text": "Passwords", "status": "superseded"}
+    output = {
+        "answer": "Passwords need 14 characters [1]. Passwords may be passphrases [3].",
+        "sources": [MFA_SOURCE, VPN_SOURCE],
+        "chunks": [MFA_CHUNK, VPN_CHUNK, superseded],
+    }
+    calls: list[dict] = []
+
+    scores = evaluate(output, ANSWERABLE, calls)
+
+    assert scores["citation_precision"] == 1.0
+    assert scores["current_version"] == 0.5
+
+
+def test_answer_run_evaluator_uses_answer_run_names() -> None:
+    def item(**scores: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            evaluations=[Evaluation(name=n, value=v) for n, v in scores.items()]
+        )
+
+    item_results = [
+        item(abstained=1.0),
+        item(abstained=0.0),
+        item(
+            false_abstain=0.0,
+            citation_coverage=1.0,
+            citation_precision=0.5,
+            current_version=1.0,
+        ),
+    ]
+
+    evaluations = answer_run_evaluator(item_results=item_results)
+
+    assert {e.name: e.value for e in evaluations} == {
+        "abstain_rate": 0.5,
+        "false_abstain_rate": 0.0,
+        "citation_coverage": 1.0,
+        "citation_precision": 0.5,
+        "current_version_rate": 1.0,
+    }

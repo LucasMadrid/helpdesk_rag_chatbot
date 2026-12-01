@@ -1,12 +1,19 @@
 import asyncio
 import re
+from collections.abc import Awaitable, Callable
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable
+from langfuse import Evaluation
 from pydantic import BaseModel, Field
 
 from helpdesk_rag_chatbot.evals.dataset import DATASET_NAMES
+from helpdesk_rag_chatbot.evals.retrieval import (
+    average_scores,
+    doc_recall,
+    expected_docs,
+)
 
 ANSWER_DATASET = DATASET_NAMES["tune"]
 ANSWER_RUN_SCORE_NAMES = {
@@ -139,3 +146,92 @@ def current_version_rate(cited_chunks: list[dict]) -> float | None:
         return None
     current = sum(chunk["status"] == "current" for chunk in cited_chunks)
     return current / len(cited_chunks)
+
+
+def answer_run_evaluator(*, item_results, **kwargs) -> list[Evaluation]:
+    """Turn the per-item answer scores into the run-level metrics shown in Langfuse.
+
+    Uses ``average_scores`` with ``ANSWER_RUN_SCORE_NAMES``. Each score is
+    averaged only over the items that have it: abstain items don't count
+    toward ``false_abstain_rate``, answerable items don't count toward
+    ``abstain_rate``, and items that cite nothing don't count toward
+    ``citation_precision`` or ``current_version_rate``.
+
+    :param item_results: The experiment's per-item results; each has the
+        ``evaluations`` that the ``make_answer_evaluator`` evaluator returned.
+    :return: The run-level metrics, such as ``abstain_rate`` and
+        ``citation_precision``, one for each score that at least one item has.
+    """
+    return average_scores(item_results, ANSWER_RUN_SCORE_NAMES)
+
+
+def make_answer_evaluator(
+    judge: Runnable,
+) -> Callable[..., Awaitable[list[Evaluation]]]:
+    """Build the item evaluator a Langfuse answer experiment runs on each item.
+
+    Langfuse passes an evaluator only ``input``, ``output`` and
+    ``expected_output``, so the judge is captured here instead.
+
+    :param judge: A runnable from ``make_citation_judge``; tests pass a fake.
+    :return: An async evaluator that scores one item's answer.
+    """
+
+    async def evaluator(
+        *, input, output, expected_output, **kwargs
+    ) -> list[Evaluation]:
+        """Score one dataset item's answer for a Langfuse experiment.
+
+        Abstain and answerable items get separate scores, like
+        ``retrieval_evaluator``. The answer counts as abstained when it cites
+        no sources.
+
+        :param input: The item's input; unused, but Langfuse always passes it.
+        :param output: The task's result: ``answer`` with ``[n]`` markers,
+            the cited ``sources`` (``doc_id``, ``version``), and the
+            ``chunks`` sent to the model in ``[n]`` order.
+        :param expected_output: The item's ``expected_output``, as built by
+            ``to_dataset_item``.
+        :return: ``abstained`` for an abstain item. Otherwise
+            ``false_abstain`` and ``citation_coverage``, plus
+            ``citation_precision`` and ``current_version`` when the answer
+            cites a chunk that was sent.
+        """
+        abstained = not output["sources"]
+
+        if expected_output["should_abstain"]:
+            return [Evaluation(name="abstained", value=float(abstained))]
+
+        cited_docs = [
+            (source["doc_id"], str(source["version"])) for source in output["sources"]
+        ]
+
+        scores = [
+            Evaluation(name="false_abstain", value=float(abstained)),
+            Evaluation(
+                name="citation_coverage",
+                value=doc_recall(cited_docs, expected_docs(expected_output)),
+            ),
+        ]
+
+        chunks = output["chunks"]
+        cited_ns = {
+            n for _, n in citation_claims(output["answer"]) if 1 <= n <= len(chunks)
+        }
+
+        if cited_ns:
+            cited_chunks = [chunks[n - 1] for n in sorted(cited_ns)]
+            scores.append(
+                Evaluation(
+                    name="citation_precision",
+                    value=await citation_precision(output["answer"], chunks, judge),
+                )
+            )
+            scores.append(
+                Evaluation(
+                    name="current_version", value=current_version_rate(cited_chunks)
+                )
+            )
+        return scores
+
+    return evaluator
