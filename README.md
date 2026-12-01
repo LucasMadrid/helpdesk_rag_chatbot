@@ -374,3 +374,44 @@ is measured on the answers, not here.
 Matching is per document, not per section, because chunks don't carry their
 section yet. A chunk from the right document but the wrong section still
 counts as a hit, so these scores are an upper bound.
+
+### Answer metrics
+
+Scores the full answer: retrieval, the model and its citations. The command
+builds the chat service exactly as the app does (model, token budgets,
+retriever settings) and asks each `helpdesk-qa-tune` question once, with an
+empty history so the question is not rewritten. It records a Langfuse
+experiment run with the model, judge model and retriever settings in its
+metadata. It calls the chat model once per question and the judge once per
+citation, so a run costs tokens. It never touches the holdout dataset.
+
+```bash
+uv run python -m helpdesk_rag_chatbot.evals.run_answers
+```
+
+An answer counts as abstained when it cites no sources.
+
+| Run score | Items | Meaning |
+|---|---|---|
+| `abstain_rate` | unanswerable | share of questions the bot declined, as it should |
+| `false_abstain_rate` | answerable | share of questions the bot declined although the docs cover them |
+| `citation_coverage` | answerable | mean share of expected docs the answer cites |
+| `citation_precision` | answerable, citing | mean share of `[n]` citations whose chunk supports the sentence |
+| `current_version_rate` | answerable, citing | mean share of cited chunks that are the current version |
+
+Coverage and precision catch different mistakes: citing an extra, unrelated
+chunk lowers precision but not coverage, and leaving out an expected doc
+lowers coverage but not precision. Answers that cite nothing have no
+precision or version score, so they don't bend those averages; the miss
+shows up in `false_abstain_rate` and `citation_coverage` instead.
+
+**What the judge sees.** Each answer is split into sentences, and every
+`[n]` marker becomes one `(sentence, chunk n)` pair. The judge gets only that
+sentence, with its markers stripped, and the text of chunk `n` as it was sent
+to the model. It never sees the question, the other sentences or the reference
+answer, so it rates support, not correctness. It returns `supported`
+(true/false) and a one-sentence `reason`. A marker pointing past the last chunk
+sent counts as unsupported without a judge call. The judge uses
+`EVAL_JUDGE_MODEL` at temperature 0, or `LITELLM_MODEL` when that is unset.
+A different model from the one being scored makes the judge less likely to
+share its blind spots.

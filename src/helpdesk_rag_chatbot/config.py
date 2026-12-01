@@ -99,6 +99,11 @@ class Settings(BaseSettings):
         env_file=".env", extra="ignore", env_file_encoding="utf-8"
     )
 
+    # Evals
+    eval_judge_model: str | None = Field(
+        default=None, validation_alias="EVAL_JUDGE_MODEL"
+    )
+
 
 @lru_cache
 def get_settings() -> Settings:
