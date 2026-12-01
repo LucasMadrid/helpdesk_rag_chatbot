@@ -62,6 +62,10 @@ def main() -> None:
             task=make_answer_task(service),
             evaluators=[make_answer_evaluator(judge)],
             run_evaluators=[answer_run_evaluator],
+            # One item at a time: concurrent async Pinecone searches share one
+            # index session, and the first to finish closes it for the rest
+            # ("Session is closed").
+            max_concurrency=1,
             metadata={
                 "model": settings.litellm_model,
                 "judge_model": settings.eval_judge_model or settings.litellm_model,
