@@ -48,9 +48,6 @@ def main() -> None:
         min_score=settings.retrieval_min_score,
         search_filter=CURRENT_ONLY_FILTER,
     )
-    # The same Langfuse handlers as the app, so each item's trace shows the
-    # chat model call and one judge call per citation, with its reason.
-    # Empty when LANGFUSE_ENABLED is false.
     callbacks = get_callback_handlers(settings)
     service = ChatService(
         get_chat_model(settings),
