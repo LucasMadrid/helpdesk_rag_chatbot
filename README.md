@@ -149,9 +149,13 @@ uv run python -m helpdesk_rag_chatbot.push_prompt --label production --message "
 
 It prints the new version number. `--label` can be repeated; without it the new
 version gets no label, so the API keeps using the current one. Don't use
-`latest`: Langfuse moves that label to the newest version by itself. The
-answer eval uses the same prompt and stores `prompt_label` and
-`prompt_version` (or `fallback`) in its run metadata.
+`latest`: Langfuse moves that label to the newest version by itself.
+
+The answer eval always fetches the version labelled `PROMPT_LABEL` from
+Langfuse, even with tracing off, so `PROMPT_LABEL=candidate` really scores the
+candidate. It stores `prompt_label` and `prompt_version` in its run metadata;
+`prompt_version` is `fallback` only if Langfuse couldn't be reached and the
+local prompt was scored instead.
 
 ### Logs and request IDs
 
