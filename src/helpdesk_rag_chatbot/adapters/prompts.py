@@ -101,3 +101,30 @@ def get_helpdesk_prompt(settings: Settings) -> ChatPromptTemplate:
             extra={"prompt_name": SYSTEM_PROMPT_NAME, "label": settings.prompt_label},
         )
     return helpdesk_prompt_from(prompt)
+
+
+def push_system_prompt(
+    client: Langfuse, labels: list[str], commit_message: str | None = None
+) -> int:
+    """Upload the local system prompt to Langfuse as a new version.
+
+    Sends ``SYSTEM_PROMPT`` in Langfuse syntax as a text prompt named
+    ``SYSTEM_PROMPT_NAME``. Every call creates a new version, even when the
+    text has not changed. A label points at one version at a time, so each
+    label in ``labels`` moves to the new version, and the app picks it up on
+    its next start if it fetches that label.
+
+    :param client: Langfuse client to upload the prompt with.
+    :param labels: Labels to put on the new version, for example
+        ``["production"]``. An empty list adds none.
+    :param commit_message: Optional note shown with the version in Langfuse.
+    :return: The number of the version that was created.
+    """
+    prompt = client.create_prompt(
+        name=SYSTEM_PROMPT_NAME,
+        prompt=to_langfuse_template(SYSTEM_PROMPT),
+        type="text",
+        labels=labels,
+        commit_message=commit_message,
+    )
+    return prompt.version

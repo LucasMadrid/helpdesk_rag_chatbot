@@ -1,10 +1,11 @@
 """Tests for helpdesk_rag_chatbot.adapters.prompts."""
 
 from collections.abc import Callable
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from langchain_core.messages import HumanMessage
+from langfuse import Langfuse
 from langfuse.api.prompts.types.prompt import Prompt_Text
 from langfuse.model import TextPromptClient
 
@@ -82,3 +83,19 @@ def test_get_helpdesk_prompt_without_tracing_is_constant(
     prompt = prompts_adapter.get_helpdesk_prompt(make_settings(LANGFUSE_ENABLED=False))
 
     assert prompt is HELPDESK_PROMPT
+
+
+def test_push_system_prompt_sends_text_prompt_with_labels():
+    # autospec checks the call against the real create_prompt signature
+    # (keyword-only name and prompt), which a plain MagicMock would accept.
+    client = create_autospec(Langfuse, instance=True)
+    client.create_prompt.return_value.version = 4
+
+    version = prompts_adapter.push_system_prompt(client, ["production", "candidate"])
+
+    kwargs = client.create_prompt.call_args.kwargs
+    assert kwargs["name"] == SYSTEM_PROMPT_NAME
+    assert kwargs["type"] == "text"
+    assert "{{context}}" in kwargs["prompt"]
+    assert kwargs["labels"] == ["production", "candidate"]
+    assert version == 4
