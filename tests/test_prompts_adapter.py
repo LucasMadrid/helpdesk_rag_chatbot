@@ -1,0 +1,84 @@
+"""Tests for helpdesk_rag_chatbot.adapters.prompts."""
+
+from collections.abc import Callable
+from unittest.mock import MagicMock
+
+import pytest
+from langchain_core.messages import HumanMessage
+from langfuse.api.prompts.types.prompt import Prompt_Text
+from langfuse.model import TextPromptClient
+
+from helpdesk_rag_chatbot.adapters import prompts as prompts_adapter
+from helpdesk_rag_chatbot.adapters.prompts import (
+    SYSTEM_PROMPT_NAME,
+    to_langfuse_template,
+)
+from helpdesk_rag_chatbot.config import Settings
+from helpdesk_rag_chatbot.services.prompts import HELPDESK_PROMPT, SYSTEM_PROMPT
+
+SettingsFactory = Callable[..., Settings]
+
+
+def _text_prompt(text: str, version: int = 3) -> TextPromptClient:
+    """A Langfuse text prompt as ``get_prompt`` returns it, with no network."""
+    return TextPromptClient(
+        Prompt_Text(
+            name=SYSTEM_PROMPT_NAME,
+            version=version,
+            prompt=text,
+            config={},
+            labels=["production"],
+            tags=[],
+        )
+    )
+
+
+def test_to_langfuse_template_round_trips():
+    langfuse_prompt = _text_prompt(to_langfuse_template(SYSTEM_PROMPT))
+
+    assert langfuse_prompt.get_langchain_prompt() == SYSTEM_PROMPT
+
+
+def test_fetch_system_prompt_asks_for_name_label_and_fallback():
+    client = MagicMock()
+
+    prompts_adapter.fetch_system_prompt(client, "staging")
+
+    call = client.get_prompt.call_args
+    name = call.kwargs.get("name", call.args[0] if call.args else None)
+    assert name == SYSTEM_PROMPT_NAME
+    assert call.kwargs["label"] == "staging"
+    assert call.kwargs["type"] == "text"
+    # The fallback is used when Langfuse is unreachable, so it must be the
+    # local prompt in Langfuse syntax, or the answer would lose its sources.
+    assert call.kwargs["fallback"] == to_langfuse_template(SYSTEM_PROMPT)
+    assert "{{context}}" in call.kwargs["fallback"]
+
+
+def test_helpdesk_prompt_from_links_langfuse_prompt():
+    langfuse_prompt = _text_prompt(
+        to_langfuse_template("Custom rules.\nSources:\n{context}")
+    )
+
+    prompt = prompts_adapter.helpdesk_prompt_from(langfuse_prompt)
+
+    assert prompt.metadata["langfuse_prompt"] is langfuse_prompt
+    messages = prompt.format_messages(
+        context="Use the portal.",
+        history=[],
+        question=[HumanMessage(content="How do I reset it?")],
+    )
+    assert messages[0].content == "Custom rules.\nSources:\nUse the portal."
+
+
+def test_get_helpdesk_prompt_without_tracing_is_constant(
+    monkeypatch: pytest.MonkeyPatch, make_settings: SettingsFactory
+):
+    def no_client(settings: Settings) -> None:
+        raise AssertionError("no Langfuse client may be built when tracing is off")
+
+    monkeypatch.setattr(prompts_adapter, "get_langfuse_client", no_client)
+
+    prompt = prompts_adapter.get_helpdesk_prompt(make_settings(LANGFUSE_ENABLED=False))
+
+    assert prompt is HELPDESK_PROMPT

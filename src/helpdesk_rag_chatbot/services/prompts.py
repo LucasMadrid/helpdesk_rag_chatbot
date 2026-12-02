@@ -43,15 +43,12 @@ def build_helpdesk_prompt(
     image). The system message expects a ``{context}`` variable holding the
     numbered sources, or ``NO_SOURCES`` when retrieval found nothing.
 
-    Args:
-        system_prompt: System message text. Must contain a ``{context}``
-            placeholder.
-        metadata: Optional metadata stored on the template's ``metadata``
-            field, for example to link a Langfuse prompt version to traces.
-            Defaults to an empty dict.
-
-    Returns:
-        The prompt template, with ``metadata`` set on it.
+    :param system_prompt: System message text. Must contain a ``{context}``
+        placeholder.
+    :param metadata: Optional metadata stored on the template's ``metadata``
+        field, for example to link a Langfuse prompt version to traces.
+        Defaults to an empty dict.
+    :return: The prompt template, with ``metadata`` set on it.
     """
     prompt = ChatPromptTemplate.from_messages(
         messages=[
