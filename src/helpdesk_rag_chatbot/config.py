@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr = Field(validation_alias="LANGFUSE_SECRET_KEY")
     langfuse_base_url: HttpUrl = Field(validation_alias="LANGFUSE_BASE_URL")
     langfuse_enabled: bool = Field(default=False, validation_alias="LANGFUSE_ENABLED")
+    # Label of the Langfuse prompt version to fetch.
+    prompt_label: str = Field(default="production", validation_alias="PROMPT_LABEL")
 
     # Sent to Langfuse as the trace environment, so dev traces stay out of
     # production dashboards. Lowercase letters, digits, hyphens and underscores only.

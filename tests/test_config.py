@@ -81,6 +81,18 @@ def test_llm_timeout_can_be_overridden(
     assert Settings().llm_timeout == 12.5
 
 
+def test_prompt_label_defaults_to_production(full_env: dict[str, str]) -> None:
+    assert Settings().prompt_label == "production"
+
+
+def test_prompt_label_can_be_overridden(
+    full_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PROMPT_LABEL", "staging")
+
+    assert Settings().prompt_label == "staging"
+
+
 def test_history_max_tokens_defaults_to_2000(full_env: dict[str, str]) -> None:
     assert Settings().history_max_tokens == 2000
 
