@@ -1,7 +1,8 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.chat_history import BaseChatMessageHistory
+from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
@@ -38,15 +39,18 @@ class ImageAttachment:
 @dataclass(frozen=True)
 class ChatReply:
     """
-    A generated answer and the documents it cites.
+    A generated answer, the documents it cites, and the chunks it was given.
 
     :ivar answer: The model's answer text.
     :ivar sources: The documents the answer cites with ``[n]`` markers, once
         each, in order of first mention. Empty if it cites none.
+    :ivar chunks: The chunks sent to the model, in prompt order: chunk ``[n]``
+        is ``chunks[n - 1]``. Empty if none were sent.
     """
 
     answer: str
     sources: list[Source]
+    chunks: list[Document] = field(default_factory=list)
 
 
 class ChatService:
@@ -316,7 +320,7 @@ class ChatService:
         :param history: The stored messages of this session. Earlier turns are
             loaded into the prompt, and the new question and answer are saved
             only after the model call succeeds.
-        :return: The answer and the sources it cites.
+        :return: The answer, the sources it cites, and the chunks it was sent.
         """
 
         past = await history.aget_messages()
@@ -381,4 +385,6 @@ class ChatService:
             [HumanMessage(content=saved), AIMessage(content=answer)]
         )
 
-        return ChatReply(answer=answer, sources=cited_sources(answer, sent))
+        return ChatReply(
+            answer=answer, sources=cited_sources(answer, sent), chunks=sent
+        )

@@ -36,6 +36,8 @@ class Settings(BaseSettings):
             default 4, must be > 0); CONTEXT_MAX_TOKENS, token budget for
             retrieved chunks sent to the model, counted approximately
             (optional, default 3000, must be > 0).
+            Evals: EVAL_JUDGE_MODEL, the model that judges citations in the
+            answer evals (optional; unset or empty uses LITELLM_MODEL).
 
     Secrets are `SecretStr`, so they are masked in `repr` and logs; call
     `.get_secret_value()` to read them.
@@ -93,6 +95,11 @@ class Settings(BaseSettings):
     # Log configuration
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
         default="INFO", validation_alias="LOG_LEVEL"
+    )
+
+    # Evals
+    eval_judge_model: str | None = Field(
+        default=None, validation_alias="EVAL_JUDGE_MODEL"
     )
 
     model_config = SettingsConfigDict(

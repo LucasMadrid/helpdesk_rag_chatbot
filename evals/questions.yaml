@@ -136,13 +136,10 @@
 
 - id: Q15
   split: tune
-  type: near-miss
+  type: unanswerable
   question: "How do I request a company mobile phone?"
   answer: "Not covered: the laptop process covers laptops only; the bot should say so and suggest asking the Service Desk."
-  sources:
-    - doc_id: it-laptop-request
-      version: "1.0"
-      section: "Laptop Request and Replacement"
+  sources: []
 
 - id: Q16
   split: tune

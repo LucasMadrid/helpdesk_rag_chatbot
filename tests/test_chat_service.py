@@ -668,3 +668,19 @@ def test_rewrite_prompt_never_gets_the_image():
 
     # prompts[0] is the rewrite call: plain text only, no image blocks.
     assert all(isinstance(m.content, str) for m in spy.prompts[0])
+
+
+def test_reply_returns_the_chunks_it_sent():
+    # VPN_DOC does not fit a 60-token budget after PORTAL_DOC, so only the
+    # portal chunk is sent, and only it comes back.
+    service = ChatService(
+        FakeListChatModel(responses=["Use the portal [1]."]),
+        retriever=FakeRetriever(docs=[PORTAL_DOC, VPN_DOC]),
+        context_max_tokens=60,
+    )
+
+    reply = asyncio.run(
+        service.reply("How do I reset it?", history=InMemoryChatMessageHistory(), **IDS)
+    )
+
+    assert reply.chunks == [PORTAL_DOC]
