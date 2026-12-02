@@ -7,6 +7,7 @@ from langchain_core.chat_history import InMemoryChatMessageHistory
 from langchain_core.documents import Document
 from langchain_core.language_models import FakeListChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 from helpdesk_rag_chatbot.services.chat import ChatService, ImageAttachment
 from helpdesk_rag_chatbot.services.prompts import (
@@ -14,6 +15,7 @@ from helpdesk_rag_chatbot.services.prompts import (
     HELPDESK_PROMPT,
     NO_SOURCES,
     SYSTEM_PROMPT,
+    build_helpdesk_prompt,
 )
 from helpdesk_rag_chatbot.services.rag import Source, context_tokens, format_context
 
@@ -684,3 +686,49 @@ def test_reply_returns_the_chunks_it_sent():
     )
 
     assert reply.chunks == [PORTAL_DOC]
+
+
+def test_build_helpdesk_prompt_renders_like_constant():
+    inputs = {
+        "context": "Use the portal.",
+        "history": [HumanMessage(content="hi"), HumanMessage(content="again")],
+        "question": [HumanMessage(content="How do I reset my password?")],
+    }
+
+    # The template as it was before build_helpdesk_prompt existed. Building it
+    # here, not via HELPDESK_PROMPT, means a change in the function shows up.
+    old_template = ChatPromptTemplate.from_messages(
+        messages=[
+            ("system", SYSTEM_PROMPT),
+            MessagesPlaceholder("history"),
+            MessagesPlaceholder("question"),
+        ]
+    )
+
+    built = build_helpdesk_prompt(SYSTEM_PROMPT).format_messages(**inputs)
+
+    assert built == old_template.format_messages(**inputs)
+
+
+def test_build_helpdesk_prompt_keeps_metadata():
+    metadata = {"langfuse_prompt": "helpdesk-system", "version": 3}
+
+    prompt = build_helpdesk_prompt(SYSTEM_PROMPT, metadata=metadata)
+
+    assert prompt.metadata == metadata
+
+
+def test_reply_uses_the_injected_prompt():
+    recorder = PromptRecorder()
+    prompt = build_helpdesk_prompt("CUSTOM-SYSTEM-TEXT\nSources:\n{context}")
+    service = ChatService(
+        FakeListChatModel(responses=["ok"]),
+        callbacks=[recorder],
+        prompt=prompt,
+    )
+
+    asyncio.run(
+        service.reply("How do I reset it?", history=InMemoryChatMessageHistory(), **IDS)
+    )
+
+    assert any("CUSTOM-SYSTEM-TEXT" in p for p in recorder.prompts)

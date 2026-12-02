@@ -11,6 +11,7 @@ from langchain_core.messages import (
     trim_messages,
 )
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.retrievers import BaseRetriever
 from langchain_core.runnables import RunnableConfig
 
@@ -80,7 +81,11 @@ class ChatService:
     :ivar retriever: Finds the chunks for a question, or None to answer
         without retrieved context.
     :ivar chain: The prompt, chat model and output parser, built once and
-        reused for every reply.
+        reused for every reply. The prompt is the ``prompt`` argument, which
+        defaults to ``HELPDESK_PROMPT``; pass one from
+        ``build_helpdesk_prompt`` to use another system text, for example a
+        version fetched from Langfuse. It needs the ``context``, ``history``
+        and ``question`` inputs.
     :ivar condense_chain: The rewrite prompt, chat model and output parser,
         built once and reused to turn follow-ups into standalone questions.
     """
@@ -91,6 +96,7 @@ class ChatService:
         callbacks: list[BaseCallbackHandler] | None = None,
         *,
         retriever: BaseRetriever | None = None,
+        prompt: ChatPromptTemplate = HELPDESK_PROMPT,
         history_max_tokens: int = 2000,
         context_max_tokens: int = 3000,
         rewrite_history_messages: int = 6,
@@ -102,7 +108,7 @@ class ChatService:
         self.callbacks = callbacks or []
         self.retriever = retriever
         # Declaring the chain here to avoid re-creating it for every reply, which would be inefficient.
-        self.chain = HELPDESK_PROMPT | self.chat_model | StrOutputParser()
+        self.chain = prompt | self.chat_model | StrOutputParser()
         # Declaring the condense chain for query enhancement
         self.condense_chain = CONDENSE_PROMPT | self.chat_model | StrOutputParser()
 
