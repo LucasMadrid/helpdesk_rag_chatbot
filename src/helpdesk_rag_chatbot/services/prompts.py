@@ -1,3 +1,10 @@
+"""Prompt templates for the helpdesk RAG chain.
+
+Holds the answer prompt (system rules plus numbered sources, chat history and
+the user's question) and the condense prompt that rewrites a follow-up message
+into a standalone question before retrieval.
+"""
+
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 NO_SOURCES = "(none)"
@@ -24,13 +31,38 @@ Sources:
 {context}
 """
 
-HELPDESK_PROMPT = ChatPromptTemplate.from_messages(
-    messages=[
-        ("system", SYSTEM_PROMPT),
-        MessagesPlaceholder("history"),
-        MessagesPlaceholder("question"),
-    ]
-)
+
+def build_helpdesk_prompt(
+    system_prompt: str, metadata: dict | None = None
+) -> ChatPromptTemplate:
+    """Build the chat prompt used to answer a helpdesk question.
+
+    The template has three parts: the system message, the ``history``
+    placeholder for earlier turns, and the ``question`` placeholder for the
+    latest user message (a list of messages, so it can carry an attached
+    image). The system message expects a ``{context}`` variable holding the
+    numbered sources, or ``NO_SOURCES`` when retrieval found nothing.
+
+    :param system_prompt: System message text. Must contain a ``{context}``
+        placeholder.
+    :param metadata: Optional metadata stored on the template's ``metadata``
+        field, for example to link a Langfuse prompt version to traces.
+        Defaults to an empty dict.
+    :return: The prompt template, with ``metadata`` set on it.
+    """
+    prompt = ChatPromptTemplate.from_messages(
+        messages=[
+            ("system", system_prompt),
+            MessagesPlaceholder("history"),
+            MessagesPlaceholder("question"),
+        ],
+    )
+    prompt.metadata = metadata or {}
+    return prompt
+
+
+HELPDESK_PROMPT = build_helpdesk_prompt(SYSTEM_PROMPT)
+
 
 CONDENSE_SYSTEM_PROMPT = """Rewrite the user's latest message as a standalone question, using the conversation history to resolve references such as "it", "that" or "the second step".
 

@@ -12,6 +12,7 @@ from helpdesk_rag_chatbot.adapters.chat_history import create_chat_history_table
 from helpdesk_rag_chatbot.adapters.db import build_db_pool
 from helpdesk_rag_chatbot.adapters.embeddings import get_embeddings
 from helpdesk_rag_chatbot.adapters.llm import LLM_UNAVAILABLE_ERRORS, get_chat_model
+from helpdesk_rag_chatbot.adapters.prompts import get_helpdesk_prompt
 from helpdesk_rag_chatbot.adapters.sessions import (
     SessionNotFound,
     create_session_table_and_index,
@@ -66,7 +67,9 @@ def make_lifespan(settings: Settings | None = None):
         model, tracing callbacks, token budgets and a retriever that returns
         the top ``retrieval_k`` current chunks) and store it in
         ``app.state.chat_service``, so every request reuses it instead of
-        creating its own (see ADR 0003).
+        creating its own (see ADR 0003). Its prompt is fetched here, once:
+        from Langfuse when tracing is on, so a new prompt version needs a
+        restart.
 
         On shutdown, flush the buffered Langfuse traces so the last requests are
         not lost, then always close the pool, even if the flush raises.
@@ -101,6 +104,7 @@ def make_lifespan(settings: Settings | None = None):
                     min_score=resolved.retrieval_min_score,
                     search_filter=CURRENT_ONLY_FILTER,
                 ),
+                prompt=get_helpdesk_prompt(resolved),
             )
 
             yield

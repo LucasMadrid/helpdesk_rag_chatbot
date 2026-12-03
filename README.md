@@ -124,6 +124,39 @@ Tracing is off by default. To send every `/chat` call to Langfuse, set
 named `chat`, grouped by user and session, with the `request_id` in its metadata.
 Tests and CI leave tracing off, so they never need Langfuse running.
 
+### Prompt management
+
+With tracing on, the API loads its system prompt from Langfuse instead of the
+code: the version of the `helpdesk-system` text prompt that carries the label in
+`PROMPT_LABEL` (default `production`). Each generation in the trace links to
+that prompt version, and the prompt's *Linked Generations* tab lists the calls
+that used it. With tracing off, the API uses `SYSTEM_PROMPT` from
+`services/prompts.py` and never contacts Langfuse.
+
+The prompt is fetched once, at startup. To change it, create a new version in
+Langfuse, move the label to it, then restart the API. If Langfuse can't be
+reached at startup, the API starts with the local prompt, logs
+`langfuse prompt unavailable, using local fallback`, and its generations are not
+linked to any version.
+
+To upload the local prompt as a new version (for example the first one, or
+after editing `SYSTEM_PROMPT`):
+
+```bash
+uv run python -m helpdesk_rag_chatbot.push_prompt --label production --message "Initial prompt"
+# 1
+```
+
+It prints the new version number. `--label` can be repeated; without it the new
+version gets no label, so the API keeps using the current one. Don't use
+`latest`: Langfuse moves that label to the newest version by itself.
+
+The answer eval always fetches the version labelled `PROMPT_LABEL` from
+Langfuse, even with tracing off, so `PROMPT_LABEL=candidate` really scores the
+candidate. It stores `prompt_label` and `prompt_version` in its run metadata;
+`prompt_version` is `fallback` only if Langfuse couldn't be reached and the
+local prompt was scored instead.
+
 ### Logs and request IDs
 
 The API writes one JSON object per log line to the terminal. Set the level with
@@ -381,8 +414,8 @@ Scores the full answer: retrieval, the model and its citations. The command
 builds the chat service exactly as the app does (model, token budgets,
 retriever settings) and asks each `helpdesk-qa-tune` question once, with an
 empty history so the question is not rewritten. It records a Langfuse
-experiment run with the model, judge model and retriever settings in its
-metadata. It calls the chat model once per question and the judge once per
+experiment run with the model, judge model, retriever settings and prompt
+version in its metadata. It calls the chat model once per question and the judge once per
 citation, so a run costs tokens. It never touches the holdout dataset.
 
 ```bash
