@@ -42,21 +42,29 @@ def fetch_system_prompt(client: Langfuse, label: str) -> TextPromptClient:
 
     Asks for the text prompt named ``SYSTEM_PROMPT_NAME`` at the version that
     carries ``label``. If Langfuse can't be reached, returns the local
-    ``SYSTEM_PROMPT`` instead, so the app still starts. The prompt is fetched
-    once at startup, so a new version given that label in Langfuse needs a
-    restart to take effect.
+    ``SYSTEM_PROMPT`` instead, so the API still starts and an eval still runs,
+    and logs a warning so the fallback doesn't go unnoticed. Callers fetch it
+    once, so a new version given that label in Langfuse needs a restart (or a
+    new eval run) to take effect.
 
     :param client: Langfuse client to fetch the prompt with.
     :param label: Label of the prompt version to fetch, for example
         ``"production"``.
-    :return: The prompt version with that label, or the local fallback.
+    :return: The prompt version with that label, or the local fallback, whose
+        ``is_fallback`` is true.
     """
-    return client.get_prompt(
+    prompt = client.get_prompt(
         SYSTEM_PROMPT_NAME,
         label=label,
         type="text",
         fallback=to_langfuse_template(SYSTEM_PROMPT),
     )
+    if prompt.is_fallback:
+        logger.warning(
+            "langfuse prompt unavailable, using local fallback",
+            extra={"prompt_name": SYSTEM_PROMPT_NAME, "label": label},
+        )
+    return prompt
 
 
 def helpdesk_prompt_from(prompt: TextPromptClient) -> ChatPromptTemplate:
@@ -83,9 +91,8 @@ def get_helpdesk_prompt(settings: Settings) -> ChatPromptTemplate:
 
     With tracing off, returns the local ``HELPDESK_PROMPT`` and builds no
     Langfuse client. With tracing on, fetches the system prompt version
-    labelled ``settings.prompt_label``. If Langfuse can't be reached, that
-    fetch returns the local prompt instead, and a warning is logged so the
-    fallback is visible.
+    labelled ``settings.prompt_label``, or the local prompt with a warning if
+    Langfuse can't be reached (see ``fetch_system_prompt``).
 
     :param settings: App settings: the Langfuse switch, credentials and the
         prompt label to fetch.
@@ -95,11 +102,6 @@ def get_helpdesk_prompt(settings: Settings) -> ChatPromptTemplate:
     if not settings.langfuse_enabled:
         return HELPDESK_PROMPT
     prompt = fetch_system_prompt(get_langfuse_client(settings), settings.prompt_label)
-    if prompt.is_fallback:
-        logger.warning(
-            "langfuse prompt unavailable, using local fallback",
-            extra={"prompt_name": SYSTEM_PROMPT_NAME, "label": settings.prompt_label},
-        )
     return helpdesk_prompt_from(prompt)
 
 

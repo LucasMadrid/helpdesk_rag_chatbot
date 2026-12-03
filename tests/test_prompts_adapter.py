@@ -20,7 +20,9 @@ from helpdesk_rag_chatbot.services.prompts import HELPDESK_PROMPT, SYSTEM_PROMPT
 SettingsFactory = Callable[..., Settings]
 
 
-def _text_prompt(text: str, version: int = 3) -> TextPromptClient:
+def _text_prompt(
+    text: str, version: int = 3, *, is_fallback: bool = False
+) -> TextPromptClient:
     """A Langfuse text prompt as ``get_prompt`` returns it, with no network."""
     return TextPromptClient(
         Prompt_Text(
@@ -30,7 +32,8 @@ def _text_prompt(text: str, version: int = 3) -> TextPromptClient:
             config={},
             labels=["production"],
             tags=[],
-        )
+        ),
+        is_fallback=is_fallback,
     )
 
 
@@ -99,3 +102,32 @@ def test_push_system_prompt_sends_text_prompt_with_labels():
     assert "{{context}}" in kwargs["prompt"]
     assert kwargs["labels"] == ["production", "candidate"]
     assert version == 4
+
+
+def test_fetch_system_prompt_warns_on_fallback(caplog: pytest.LogCaptureFixture):
+    # Langfuse unreachable: the SDK hands back the fallback. The eval and the
+    # API must both say so in the logs, not only in metadata.
+    client = MagicMock()
+    client.get_prompt.return_value = _text_prompt(
+        to_langfuse_template(SYSTEM_PROMPT), is_fallback=True
+    )
+
+    with caplog.at_level("WARNING", logger=prompts_adapter.__name__):
+        prompts_adapter.fetch_system_prompt(client, "candidate")
+
+    [record] = caplog.records
+    assert record.levelname == "WARNING"
+    assert record.getMessage() == "langfuse prompt unavailable, using local fallback"
+    assert record.label == "candidate"
+
+
+def test_fetch_system_prompt_is_quiet_when_langfuse_answers(
+    caplog: pytest.LogCaptureFixture,
+):
+    client = MagicMock()
+    client.get_prompt.return_value = _text_prompt("Rules.\nSources:\n{{context}}")
+
+    with caplog.at_level("WARNING", logger=prompts_adapter.__name__):
+        prompts_adapter.fetch_system_prompt(client, "production")
+
+    assert caplog.records == []
