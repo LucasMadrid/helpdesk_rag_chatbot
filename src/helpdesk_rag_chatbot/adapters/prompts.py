@@ -22,6 +22,12 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT_NAME = "helpdesk-system"
 
+# A hung Langfuse costs at most 2 tries of 2 s (about 4 s) before the fallback;
+# a healthy one answers in milliseconds. The SDK passes the timeout in seconds,
+# although its docstring says milliseconds.
+PROMPT_FETCH_TIMEOUT_SECONDS = 2
+PROMPT_FETCH_MAX_RETRIES = 1
+
 
 def to_langfuse_template(text: str) -> str:
     """Convert a LangChain prompt template to Langfuse's variable syntax.
@@ -41,8 +47,9 @@ def fetch_system_prompt(client: Langfuse, label: str) -> TextPromptClient:
     """Fetch the helpdesk system prompt from Langfuse.
 
     Asks for the text prompt named ``SYSTEM_PROMPT_NAME`` at the version that
-    carries ``label``. If Langfuse can't be reached, returns the local
-    ``SYSTEM_PROMPT`` instead, so the API still starts and an eval still runs,
+    carries ``label``. If Langfuse doesn't answer within
+    ``PROMPT_FETCH_MAX_RETRIES + 1`` tries of ``PROMPT_FETCH_TIMEOUT_SECONDS``
+    each, returns the local ``SYSTEM_PROMPT`` instead, so the API still starts and an eval still runs,
     and logs a warning so the fallback doesn't go unnoticed. Callers fetch it
     once, so a new version given that label in Langfuse needs a restart (or a
     new eval run) to take effect.
@@ -58,6 +65,8 @@ def fetch_system_prompt(client: Langfuse, label: str) -> TextPromptClient:
         label=label,
         type="text",
         fallback=to_langfuse_template(SYSTEM_PROMPT),
+        fetch_timeout_seconds=PROMPT_FETCH_TIMEOUT_SECONDS,
+        max_retries=PROMPT_FETCH_MAX_RETRIES,
     )
     if prompt.is_fallback:
         logger.warning(

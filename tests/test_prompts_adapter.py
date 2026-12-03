@@ -57,6 +57,9 @@ def test_fetch_system_prompt_asks_for_name_label_and_fallback():
     # local prompt in Langfuse syntax, or the answer would lose its sources.
     assert call.kwargs["fallback"] == to_langfuse_template(SYSTEM_PROMPT)
     assert "{{context}}" in call.kwargs["fallback"]
+    # A hung Langfuse must not stall startup: 2 tries of 2 s, about 4 s.
+    assert call.kwargs["fetch_timeout_seconds"] == 2
+    assert call.kwargs["max_retries"] == 1
 
 
 def test_helpdesk_prompt_from_links_langfuse_prompt():
