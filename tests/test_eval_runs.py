@@ -1,3 +1,4 @@
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -5,6 +6,7 @@ from langfuse import Evaluation
 
 from helpdesk_rag_chatbot.evals.runs import (
     ScoreSummary,
+    current_git_sha,
     format_summary_table,
     make_run_name,
     parse_eval_args,
@@ -67,6 +69,11 @@ def test_make_run_name_without_tag_is_none() -> None:
     assert make_run_name("answers", None, 1) is None
 
 
+def test_make_run_name_with_empty_tag_is_none() -> None:
+    # --tag "" must not give "answers//1".
+    assert make_run_name("answers", "", 1) is None
+
+
 def test_make_run_name_with_tag_numbers_runs() -> None:
     assert make_run_name("answers", "baseline", 2) == "answers/baseline/2"
 
@@ -88,3 +95,25 @@ def test_parse_eval_args_reads_runs_and_tag() -> None:
 def test_parse_eval_args_rejects_zero_runs() -> None:
     with pytest.raises(SystemExit):
         parse_eval_args(["--runs", "0"])
+
+
+def test_current_git_sha_without_git_is_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+
+    assert current_git_sha() == "unknown"
+
+
+def test_current_git_sha_marks_dirty_tree(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake(args, **kwargs):
+        if args[1] == "rev-parse":
+            return SimpleNamespace(stdout="a18b670\n")
+        return SimpleNamespace(stdout=" M x.py\n")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+
+    assert current_git_sha() == "a18b670-dirty"

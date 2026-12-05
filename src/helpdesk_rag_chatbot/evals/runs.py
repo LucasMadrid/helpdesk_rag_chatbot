@@ -5,6 +5,7 @@ experiment; ``summarize_runs`` reports how far the scores move between them.
 """
 
 import argparse
+import subprocess
 from typing import NamedTuple
 
 from langfuse.experiment import ExperimentResult
@@ -100,3 +101,27 @@ def parse_eval_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.runs < 1:
         parser.error("--runs must be at least 1")
     return args
+
+
+def current_git_sha() -> str:
+    """Return the short commit SHA of the working tree, to tag eval runs with.
+
+    :return: The short SHA, with ``-dirty`` appended if there are uncommitted
+        changes; ``"unknown"`` if git is missing or this is not a git repo.
+    """
+    try:
+        sha = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except FileNotFoundError, subprocess.CalledProcessError:
+        return "unknown"
+    return f"{sha}-dirty" if status.strip() else sha
