@@ -1,10 +1,13 @@
 from types import SimpleNamespace
 
+import pytest
 from langfuse import Evaluation
 
 from helpdesk_rag_chatbot.evals.runs import (
     ScoreSummary,
     format_summary_table,
+    make_run_name,
+    parse_eval_args,
     run_scores,
     summarize_runs,
 )
@@ -57,3 +60,31 @@ def test_format_summary_table_is_markdown() -> None:
         "| hit_rate | 1.000 | 1.000 | 1.000 | 3 |\n"
         "| mrr | 0.833 | 0.750 | 0.900 | 3 |"
     )
+
+
+def test_make_run_name_without_tag_is_none() -> None:
+    # No tag: return None so the SDK keeps its "<name> - <timestamp>" run name.
+    assert make_run_name("answers", None, 1) is None
+
+
+def test_make_run_name_with_tag_numbers_runs() -> None:
+    assert make_run_name("answers", "baseline", 2) == "answers/baseline/2"
+
+
+def test_parse_eval_args_defaults() -> None:
+    args = parse_eval_args([])
+
+    assert args.runs == 1
+    assert args.tag is None
+
+
+def test_parse_eval_args_reads_runs_and_tag() -> None:
+    args = parse_eval_args(["--runs", "3", "--tag", "baseline"])
+
+    assert args.runs == 3
+    assert args.tag == "baseline"
+
+
+def test_parse_eval_args_rejects_zero_runs() -> None:
+    with pytest.raises(SystemExit):
+        parse_eval_args(["--runs", "0"])

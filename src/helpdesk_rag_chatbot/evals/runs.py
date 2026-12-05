@@ -4,6 +4,7 @@ LLM-backed evals are not deterministic, so a baseline is several runs of the sam
 experiment; ``summarize_runs`` reports how far the scores move between them.
 """
 
+import argparse
 from typing import NamedTuple
 
 from langfuse.experiment import ExperimentResult
@@ -68,3 +69,34 @@ def format_summary_table(summary: dict[str, ScoreSummary]) -> str:
     separator = "| --- | --- | --- | --- | --- |"
 
     return "\n".join([header, separator] + rows)
+
+
+def make_run_name(name: str, tag: str | None, index: int) -> str | None:
+    """Return the Langfuse run name for one of several repeated runs.
+
+    :param name: The experiment name, e.g. ``"answers"``.
+    :param tag: A label shared by the runs of one baseline, e.g. ``"baseline"``;
+        ``None`` or ``""`` for an untagged run.
+    :param index: The run's 1-based position among the repeated runs.
+    :return: ``"<name>/<tag>/<index>"``, or ``None`` when the tag is empty, so
+        the SDK falls back to its own ``"<name> - <timestamp>"`` run name.
+    """
+    if not tag:
+        return None
+    return f"{name}/{tag}/{index}"
+
+
+def parse_eval_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse the ``--runs`` and ``--tag`` options of the eval scripts.
+
+    :param argv: The arguments to parse; ``None`` reads ``sys.argv[1:]``.
+    :return: The options: ``runs`` (at least 1) and ``tag`` (``None`` if not given).
+    :raises SystemExit: If an option is invalid, e.g. ``--runs 0``.
+    """
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--tag")
+    args = parser.parse_args(argv)
+    if args.runs < 1:
+        parser.error("--runs must be at least 1")
+    return args
